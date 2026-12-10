@@ -1,0 +1,47 @@
+:host {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: #12263f;
+  color: #fff;
+  padding: 24px 16px;
+}
+
+.brand {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 32px;
+  padding: 0 12px;
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+nav a {
+  color: #cbd5e1;
+  text-decoration: none;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+nav a:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+nav a.active {
+  background: #1f4e79;
+  color: #fff;
+}
+
+.content {
+  flex: 1;
+  padding: 32px;
+  background: #f4f6f9;
+}
