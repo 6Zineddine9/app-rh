@@ -1,11 +1,18 @@
-param([string]$BaseUrl = "http://localhost:3000")
+﻿param(
+  [string]$BaseUrl = "http://localhost:3000",
+  [string]$Email = "",
+  [string]$Password = ""
+)
 
 $script:pass = 0
 $script:fail = 0
+$script:Token = $null
 
 function Call {
-  param([string]$Method, [string]$Path, $Body = $null)
+  param([string]$Method, [string]$Path, $Body = $null, [switch]$NoAuth, [string]$Token = "")
   $p = @{ Uri = "$BaseUrl$Path"; Method = $Method; UseBasicParsing = $true }
+  if ($Token) { $tk = $Token } elseif ($NoAuth) { $tk = $null } else { $tk = $script:Token }
+  if ($tk) { $p.Headers = @{ Authorization = "Bearer $tk" } }
   if ($null -ne $Body) {
     if ($Body -is [string]) { $json = $Body } else { $json = $Body | ConvertTo-Json -Depth 5 }
     $p.Body = [System.Text.Encoding]::UTF8.GetBytes($json)
@@ -53,18 +60,62 @@ function Check {
 function Detail($r) { "HTTP $($r.Status) -> $($r.Raw)" }
 function Section($t) { Write-Host ""; Write-Host "== $t ==" -ForegroundColor Cyan }
 
+function EnvValue([string]$name) {
+  $file = Join-Path $PSScriptRoot "..\.env"
+  if (-not (Test-Path $file)) { return "" }
+  $line = Get-Content $file | Where-Object { $_ -like "$name=*" } | Select-Object -First 1
+  if (-not $line) { return "" }
+  return ($line -replace "^$name=", "").Trim().Trim('"')
+}
+
+if (-not $Email) { $Email = EnvValue "ADMIN_EMAIL" }
+if (-not $Password) { $Password = EnvValue "ADMIN_PASSWORD" }
+
 $t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $zero = "000000000000000000000000"
 
 Section "0. Serveur"
-$r = Call GET "/"
-Check "Le serveur répond sur $BaseUrl" ($r.Status -eq 200) (Detail $r)
-if ($r.Status -ne 200) {
+$r = Call GET "/" -NoAuth
+Check "Le serveur répond sur $BaseUrl" ($r.Status -eq 200 -or $r.Status -eq 401) (Detail $r)
+if ($r.Status -ne 200 -and $r.Status -ne 401) {
   Write-Host "Serveur injoignable. Lancez 'npm run start:dev' dans un autre terminal." -ForegroundColor Red
   exit 1
 }
 
-Section "1. Départements"
+Section "1. Authentification"
+if (-not $Email -or -not $Password) {
+  Write-Host "ADMIN_EMAIL / ADMIN_PASSWORD introuvables dans .env. Passez -Email et -Password." -ForegroundColor Red
+  exit 1
+}
+
+$r = Call GET "/departments" -NoAuth
+Check "Sans jeton : refusé (401)" ($r.Status -eq 401) (Detail $r)
+$r = Call GET "/departments" -Token "abc.def.ghi"
+Check "Faux jeton : refusé (401)" ($r.Status -eq 401) (Detail $r)
+$r = Call POST "/employees" @{ nom = "x" } -NoAuth
+Check "Création sans jeton : refusée (401)" ($r.Status -eq 401) (Detail $r)
+$r = Call DELETE "/departments/$("0" * 24)" -NoAuth
+Check "Suppression sans jeton : refusée (401)" ($r.Status -eq 401) (Detail $r)
+
+$r = Call POST "/auth/login" @{ email = $Email; password = "mauvais-mot-de-passe-$t" } -NoAuth
+Check "Mauvais mot de passe (401)" ($r.Status -eq 401) (Detail $r)
+$r = Call POST "/auth/login" @{ email = "inconnu.$t@exemple.tn"; password = "peu-importe-123" } -NoAuth
+Check "E-mail inconnu (401)" ($r.Status -eq 401) (Detail $r)
+$r = Call POST "/auth/login" '{"email":"pas-un-email"}' -NoAuth
+Check "Corps invalide (400)" ($r.Status -eq 400) (Detail $r)
+
+$r = Call POST "/auth/login" @{ email = $Email; password = $Password } -NoAuth
+Check "Connexion réussie (200)" ($r.Status -eq 200 -and $r.Json.accessToken) (Detail $r)
+$script:Token = $r.Json.accessToken
+if (-not $script:Token) {
+  Write-Host "Connexion impossible : les tests suivants sont annulés. Lancez 'npm run seed:admin -- --reset'." -ForegroundColor Red
+  exit 1
+}
+Check "Le compte renvoyé correspond à l'e-mail" ($r.Json.user.email -eq $Email.ToLower()) (Detail $r)
+$r = Call GET "/departments"
+Check "Avec jeton : accès autorisé (200)" ($r.Status -eq 200) (Detail $r)
+
+Section "2. Départements"
 $deptName = "CLI-Dept-$t"
 $r = Call POST "/departments" @{ nom = $deptName; responsable = "Sara Ben Ali" }
 Check "Créer (201)" ($r.Status -eq 201) (Detail $r)
@@ -83,7 +134,7 @@ Check "Lire un département (200)" ($r.Status -eq 200 -and $r.Json.nom -eq $dept
 $r = Call PATCH "/departments/$deptId" @{ responsable = "Ahmed Trabelsi" }
 Check "Modifier (200)" ($r.Status -eq 200 -and $r.Json.responsable -eq "Ahmed Trabelsi") (Detail $r)
 
-Section "2. Postes"
+Section "3. Postes"
 $posName = "CLI-Poste-$t"
 $r = Call POST "/positions" @{ intitule = $posName; salaireBase = 2500 }
 Check "Créer (201)" ($r.Status -eq 201) (Detail $r)
@@ -103,7 +154,7 @@ Check "Lire un poste (200)" ($r.Status -eq 200 -and $r.Json.salaireBase -eq 2500
 $r = Call PATCH "/positions/$posId" @{ salaireBase = 2800 }
 Check "Modifier (200)" ($r.Status -eq 200 -and $r.Json.salaireBase -eq 2800) (Detail $r)
 
-Section "3. Employés"
+Section "4. Employés"
 $mat = "CLI$t"
 $mail = "cli.$t@exemple.tn"
 $body = @{
@@ -158,13 +209,13 @@ Check "Identifiant invalide (400)" ($r.Status -eq 400) (Detail $r)
 $r = Call GET "/employees/$zero"
 Check "Identifiant inconnu (404)" ($r.Status -eq 404) (Detail $r)
 
-Section "4. Protection de suppression"
+Section "5. Protection de suppression"
 $r = Call DELETE "/departments/$deptId"
 Check "Supprimer le département avec employé (400)" ($r.Status -eq 400 -and $r.Raw -match "Impossible de supprimer") (Detail $r)
 $r = Call DELETE "/positions/$posId"
 Check "Supprimer le poste avec employé (400)" ($r.Status -eq 400 -and $r.Raw -match "Impossible de supprimer") (Detail $r)
 
-Section "5. Nettoyage"
+Section "6. Nettoyage"
 $r = Call DELETE "/employees/$empId"
 Check "Supprimer l'employé (200)" ($r.Status -eq 200) (Detail $r)
 $r = Call GET "/employees/$empId"
@@ -177,7 +228,7 @@ Check "Supprimer le département (200)" ($r.Status -eq 200) (Detail $r)
 Write-Host ""
 Write-Host "Résultat : $script:pass réussis, $script:fail échoués" -ForegroundColor Cyan
 if ($script:fail -eq 0) {
-  Write-Host "Tout passe : le code de l'API est correct." -ForegroundColor Green
+  Write-Host "Tout passe : l'API et sa protection par jeton sont correctes." -ForegroundColor Green
   exit 0
 } else {
   Write-Host "Voir les lignes FAIL ci-dessus (code HTTP et réponse du serveur)." -ForegroundColor Red

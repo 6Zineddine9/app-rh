@@ -31,7 +31,7 @@ import { PositionsService } from '../core/positions.service';
         <a class="btn btn-secondary" routerLink="/postes/nouveau">+ Nouveau poste</a>
       </div>
 
-      <h2>Dernières embauches</h2>
+      <h2>Dernières enregistrements</h2>
       @if (recent().length === 0) {
         <p class="empty">Aucun employé pour le moment.</p>
       } @else {
