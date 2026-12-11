@@ -1,5 +1,6 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AuthService } from './core/auth.service';
 import { Toast } from './shared/toast';
 
 @Component({
@@ -8,4 +9,10 @@ import { Toast } from './shared/toast';
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App {}
+export class App {
+  auth = inject(AuthService);
+
+  logout() {
+    this.auth.logout();
+  }
+}

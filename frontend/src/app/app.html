@@ -1,12 +1,22 @@
-<aside class="sidebar">
-  <div class="brand">RH Gestion</div>
-  <nav>
-    <a routerLink="/dashboard" routerLinkActive="active">Tableau de bord</a>
-    <a routerLink="/employes" routerLinkActive="active">Employés</a>
-    <a routerLink="/departements" routerLinkActive="active">Départements</a>
-    <a routerLink="/postes" routerLinkActive="active">Postes</a>
-  </nav>
-</aside>
+@if (auth.isLoggedIn()) {
+  <aside class="sidebar">
+    <div class="brand">RH Gestion</div>
+    <nav>
+      <a routerLink="/dashboard" routerLinkActive="active">Tableau de bord</a>
+      <a routerLink="/employes" routerLinkActive="active">Employés</a>
+      <a routerLink="/departements" routerLinkActive="active">Départements</a>
+      <a routerLink="/postes" routerLinkActive="active">Postes</a>
+    </nav>
+
+    <div class="sidebar-footer">
+      @if (auth.user(); as u) {
+        <div class="user">{{ u.nom }}</div>
+        <div class="user-email">{{ u.email }}</div>
+      }
+      <button class="logout" type="button" (click)="logout()">Déconnexion</button>
+    </div>
+  </aside>
+}
 
 <main class="content">
   <router-outlet />
